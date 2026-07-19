@@ -1,0 +1,63 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap');
+
+:root {
+  --bg-primary: #000000;
+  --bg-secondary: #000000;
+  --bg-tertiary: #000000;
+  --bg-elevated: #000000;
+  --text-primary: #CFCFCF;
+  --text-secondary: #909090;
+  --accent: #CFCFCF;
+  --accent-mono: #CFCFCF;
+  --pill-radius: 9999px;
+  --glass-bg: rgba(0, 0, 0, 0.8);
+  --glass-border: #222222;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'JetBrains Mono', monospace;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  user-select: none; /* Desktop app feel */
+}
+
+/* Custom Scrollbar - HIDDEN GLOBALLY */
+::-webkit-scrollbar {
+  display: none;
+}
+
+#root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.pill-btn {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--pill-radius);
+  padding: 8px 16px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.875rem;
+  transition: all 0.2s ease;
+}
+
+.pill-btn:hover {
+  background: var(--bg-elevated);
+}
+
+.pill-btn.active {
+  background: var(--text-primary);
+  color: var(--bg-primary);
+}
