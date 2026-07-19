@@ -144,7 +144,6 @@ export function useAudioPlayer() {
     const toAdd = Array.isArray(tracks) ? tracks : [tracks];
     setQueue(prev => {
       const newQ = [...prev, ...toAdd];
-      // If queue was empty, play the first track added
       if (prev.length === 0) {
         setQueueIndex(0);
         playTrackInternal(toAdd[0]);
@@ -152,6 +151,19 @@ export function useAudioPlayer() {
       return newQ;
     });
   }, []);
+
+  const insertNext = useCallback((track) => {
+    setQueue(prev => {
+      if (prev.length === 0) {
+        setQueueIndex(0);
+        playTrackInternal(track);
+        return [track];
+      }
+      const newQ = [...prev];
+      newQ.splice(queueIndex + 1, 0, track);
+      return newQ;
+    });
+  }, [queueIndex]);
 
   const togglePlay = useCallback(() => {
     if (audioRef.current.paused) {
@@ -173,9 +185,11 @@ export function useAudioPlayer() {
     volume,
     currentTrack,
     queue,
+    queueIndex,
     playTrack,
     playCollection,
     addToQueue,
+    insertNext,
     playNext,
     playPrevious,
     togglePlay,

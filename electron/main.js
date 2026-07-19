@@ -6,6 +6,18 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+ipcMain.handle('get-lyrics', async (event, title, artist) => {
+  try {
+    const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`
+    const res = await fetch(url)
+    if (!res.ok) return null
+    return await res.json()
+  } catch (error) {
+    console.error("Lyrics fetch error:", error)
+    return null
+  }
+})
+
 // The built directory structure
 //
 // ├─┬─┬ dist
@@ -30,6 +42,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1200,
     height: 800,
+    resizable: false,
     titleBarStyle: 'hidden', // Give it a modern, frameless vibe
     titleBarOverlay: {
       color: '#000000',

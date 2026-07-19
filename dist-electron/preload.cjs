@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	}),
 	getCollectionTracks: (id) => ipcRenderer.invoke("get-collection-tracks", id),
 	getArtistImage: (name) => ipcRenderer.invoke("get-artist-image", name),
-	getYtStream: (url) => ipcRenderer.invoke("get-yt-stream", url)
+	getYtStream: (url) => ipcRenderer.invoke("get-yt-stream", url),
+	getLyrics: (title, artist) => ipcRenderer.invoke("get-lyrics", title, artist)
 });
 //#endregion

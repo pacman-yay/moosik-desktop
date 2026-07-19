@@ -2,9 +2,9 @@
 
 :root {
   --bg-primary: #000000;
-  --bg-secondary: #000000;
-  --bg-tertiary: #000000;
-  --bg-elevated: #000000;
+  --bg-secondary: #080808;
+  --bg-tertiary: #0c0c0c;
+  --bg-elevated: #141414;
   --text-primary: #CFCFCF;
   --text-secondary: #909090;
   --accent: #CFCFCF;
@@ -12,6 +12,7 @@
   --pill-radius: 9999px;
   --glass-bg: rgba(0, 0, 0, 0.8);
   --glass-border: #222222;
+  --moosik-primary: #CFCFCF;
 }
 
 * {
@@ -28,6 +29,10 @@ body {
   width: 100vw;
   overflow: hidden;
   user-select: none; /* Desktop app feel */
+}
+
+button, input {
+  font-family: inherit;
 }
 
 /* Custom Scrollbar - HIDDEN GLOBALLY */

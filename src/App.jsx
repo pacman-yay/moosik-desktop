@@ -1,10 +1,36 @@
 import { useState, useEffect, useRef } from 'react'
-import { Search, Library, Settings, Play, Pause, SkipBack, SkipForward, Volume2, Repeat, Shuffle, TrendingUp, Heart, Mic2, ListMusic, MoreVertical, PictureInPicture2, Maximize, Monitor, Disc, Plus, ChevronLeft, ChevronRight, User } from 'lucide-react'
+import { Search, Library, Settings, Play, Pause, SkipBack, SkipForward, Volume2, Repeat, Shuffle, TrendingUp, Heart, Mic2, ListMusic, MoreVertical, PictureInPicture2, Maximize, Monitor, Disc, Plus, ChevronLeft, ChevronRight, User, ArrowUpLeft, X } from 'lucide-react'
 import { useAudioPlayer } from './hooks/useAudioPlayer'
 import './App.css'
 
-const CustomHomeIcon = ({ size = 24, color = "currentColor" }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill={color} xmlns="http://www.w3.org/2000/svg">
+function parseLrc(lrcString) {
+  if (!lrcString) return [];
+  const lines = lrcString.split('\n');
+  const lyrics = [];
+  const timeRegex = /\[(\d{2}):(\d{2})\.(\d{2,3})\]/;
+  
+  lines.forEach(line => {
+    const match = timeRegex.exec(line);
+    if (match) {
+      const minutes = parseInt(match[1], 10);
+      const seconds = parseInt(match[2], 10);
+      let millis = parseInt(match[3], 10);
+      if (match[3].length === 2) millis *= 10;
+      
+      const timeMs = minutes * 60000 + seconds * 1000 + millis;
+      const text = line.replace(timeRegex, '').trim();
+      
+      if (text) {
+        lyrics.push({ timeMs, text });
+      }
+    }
+  });
+  
+  return lyrics;
+}
+
+const CustomHomeIcon = ({ size = 24, color = "currentColor", outline = false }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={outline ? "none" : color} stroke={outline ? color : "none"} strokeWidth={outline ? "1.5" : "0"} strokeLinejoin="round" xmlns="http://www.w3.org/2000/svg">
     <path d="M13.5 1.515a3 3 0 0 0-3 0L3 5.845a2 2 0 0 0-1 1.732V21a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-6h4v6a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V7.577a2 2 0 0 0-1-1.732l-7.5-4.33z" />
   </svg>
 );
@@ -16,9 +42,6 @@ const getHighResCover = (url) => {
     // This prevents accidentally stripping base64 padding (==) from the end of the URL
     if (url.match(/=[ws]\d+[^=]*$/)) {
       return url.replace(/=[ws]\d+[^=]*$/, "=s1000-c-k-c0x00ffffff-no-rj");
-    } else if (!url.includes('=s1000')) {
-      // If it has no sizing parameter but is a valid base64 ID without one, append it
-      return url + "=s1000-c-k-c0x00ffffff-no-rj";
     }
   }
   return url;
@@ -94,7 +117,60 @@ function App() {
   const [localPlaylists, setLocalPlaylists] = useState(() => JSON.parse(localStorage.getItem('moosik_playlists') || '[]'))
   
   const [showPlaylistModal, setShowPlaylistModal] = useState(false)
+  const [trackToAdd, setTrackToAdd] = useState(null)
   const [showCollectionMenu, setShowCollectionMenu] = useState(false)
+  const [showProfileMenu, setShowProfileMenu] = useState(false)
+  const [showRightPane, setShowRightPane] = useState(false)
+  const [trackMenuId, setTrackMenuId] = useState(null)
+  
+  // Lyrics State
+  const [showLyrics, setShowLyrics] = useState(false)
+  const [lyricsData, setLyricsData] = useState([])
+  const [isLyricsLoading, setIsLyricsLoading] = useState(false)
+  
+  const profileMenuRef = useRef(null)
+  
+  // Navigation History
+  const [history, setHistory] = useState([{ tab: 'home', collection: null }]);
+  const [historyIndex, setHistoryIndex] = useState(0);
+  const [isNavigating, setIsNavigating] = useState(false);
+
+  useEffect(() => {
+    if (isNavigating) {
+       setIsNavigating(false);
+       return;
+    }
+    setHistory(prev => {
+      const current = prev[historyIndex];
+      if (current && current.tab === activeTab && current.collection === activeCollection) {
+        return prev;
+      }
+      const newHistory = prev.slice(0, historyIndex + 1);
+      newHistory.push({ tab: activeTab, collection: activeCollection });
+      setHistoryIndex(newHistory.length - 1);
+      return newHistory;
+    });
+  }, [activeTab, activeCollection, historyIndex, isNavigating]);
+
+  const goBack = () => {
+    if (historyIndex > 0) {
+      setIsNavigating(true);
+      const prev = history[historyIndex - 1];
+      setActiveTab(prev.tab);
+      setActiveCollection(prev.collection);
+      setHistoryIndex(historyIndex - 1);
+    }
+  }
+
+  const goForward = () => {
+    if (historyIndex < history.length - 1) {
+      setIsNavigating(true);
+      const next = history[historyIndex + 1];
+      setActiveTab(next.tab);
+      setActiveCollection(next.collection);
+      setHistoryIndex(historyIndex + 1);
+    }
+  }
   
   const {
     isPlaying,
@@ -103,15 +179,74 @@ function App() {
     volume,
     currentTrack,
     queue,
+    queueIndex,
     playTrack,
     playCollection,
     addToQueue,
+    insertNext,
     playNext,
     playPrevious,
     togglePlay,
     seek,
     setVolume
   } = useAudioPlayer()
+
+  useEffect(() => {
+    if (!showLyrics || !currentTrack) return;
+    
+    let isMounted = true;
+    const fetchLyrics = async () => {
+      setIsLyricsLoading(true);
+      setLyricsData([]);
+      try {
+        const res = await window.electronAPI.getLyrics(currentTrack.title, currentTrack.artist);
+        if (!isMounted) return;
+        
+        if (res && res.syncedLyrics) {
+          setLyricsData(parseLrc(res.syncedLyrics));
+        } else if (res && res.plainLyrics) {
+          const lines = res.plainLyrics.split('\n').map(text => ({ timeMs: null, text }));
+          setLyricsData(lines);
+        } else {
+          setLyricsData([]); 
+        }
+      } catch (e) {
+        console.error(e);
+        if (isMounted) setLyricsData([]);
+      } finally {
+        if (isMounted) setIsLyricsLoading(false);
+      }
+    };
+    
+    fetchLyrics();
+    
+    return () => { isMounted = false; };
+  }, [currentTrack, showLyrics]);
+
+  const lyricsContainerRef = useRef(null);
+  
+  const activeLyricIndex = lyricsData.findIndex((line, i) => {
+    const nextLine = lyricsData[i + 1];
+    if (line.timeMs === null) return false;
+    const currentMs = progress * 1000;
+    return currentMs >= line.timeMs && (!nextLine || nextLine.timeMs === null || currentMs < nextLine.timeMs);
+  });
+
+  useEffect(() => {
+    if (showLyrics && lyricsContainerRef.current) {
+      const activeEl = lyricsContainerRef.current.querySelector('.lyric-line.active');
+      if (activeEl) {
+        const container = lyricsContainerRef.current;
+        const containerHeight = container.clientHeight;
+        const lineTop = activeEl.offsetTop;
+        const lineHeight = activeEl.clientHeight;
+        container.scrollTo({
+          top: lineTop - containerHeight / 2 + lineHeight / 2,
+          behavior: 'smooth'
+        });
+      }
+    }
+  }, [activeLyricIndex, showLyrics]);
 
   const updateFeaturedArtists = async (history) => {
     const topArtists = getTopArtists(history);
@@ -168,14 +303,42 @@ function App() {
     const name = formData.get('playlistName');
     if (name) {
       setLocalPlaylists(prev => {
-        const next = [...prev, { id: 'local_' + Date.now(), title: name, tracks: activeCollection?.tracks || [] }];
+        const tracksToAdd = trackToAdd ? [trackToAdd] : (activeTab === 'collection' && activeCollection ? activeCollection.tracks : []);
+        const next = [...prev, { id: 'local_' + Date.now(), title: name, tracks: tracksToAdd }];
         localStorage.setItem('moosik_playlists', JSON.stringify(next));
         return next;
       });
       setShowPlaylistModal(false);
       setShowCollectionMenu(false);
+      setTrackToAdd(null);
     }
   }
+
+  const handleLikeSong = (track) => {
+    if (!track) return;
+    setLocalPlaylists(prev => {
+      const existing = prev.find(p => p.title === 'Liked Songs');
+      if (existing) {
+        if (existing.tracks.some(t => t.id === track.id)) return prev;
+        const next = prev.map(p => p.title === 'Liked Songs' ? { ...p, tracks: [...p.tracks, track], cover: p.cover || track.cover } : p);
+        localStorage.setItem('moosik_playlists', JSON.stringify(next));
+        return next;
+      } else {
+        const newPlaylist = {
+          id: 'playlist-' + Date.now(),
+          title: 'Liked Songs',
+          type: 'Playlist',
+          cover: track.cover,
+          tracks: [track]
+        };
+        const next = [...prev, newPlaylist];
+        localStorage.setItem('moosik_playlists', JSON.stringify(next));
+        return next;
+      }
+    });
+  };
+
+  const isCurrentTrackLiked = currentTrack && localPlaylists.find(p => p.title === 'Liked Songs')?.tracks.some(t => t.id === currentTrack.id);
 
   const handleSearch = async (e, queryOverride = null) => {
     if (e) e.preventDefault();
@@ -205,6 +368,9 @@ function App() {
     const handleClickOutside = (event) => {
       if (searchContainerRef.current && !searchContainerRef.current.contains(event.target)) {
         setShowDropdown(false)
+      }
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) {
+        setShowProfileMenu(false)
       }
     }
     document.addEventListener("mousedown", handleClickOutside)
@@ -336,17 +502,14 @@ function App() {
       
       <nav className="top-nav no-drag">
         <div className="top-nav-left">
-          <div className="logo">MOOSIK</div>
+          <div className="logo" onClick={() => { setActiveTab('home'); setSearchQuery(''); setActiveCollection(null); }}>MOOSIK</div>
+          <div className="nav-arrows">
+            <button className="nav-arrow-btn" onClick={goBack} disabled={historyIndex === 0}><ChevronLeft size={24} /></button>
+            <button className="nav-arrow-btn" onClick={goForward} disabled={historyIndex === history.length - 1}><ChevronRight size={24} /></button>
+          </div>
         </div>
         
         <div className="top-nav-center">
-          <button 
-            className={`nav-home-btn ${activeTab === 'home' ? 'active' : ''}`}
-            onClick={() => { setActiveTab('home'); setSearchQuery(''); }}
-            data-tooltip="Home"
-          >
-            <CustomHomeIcon size={24} color={activeTab === 'home' ? 'var(--text-primary)' : 'var(--text-secondary)'} />
-          </button>
           <div className="search-container" ref={searchContainerRef}>
             <Search size={18} className="search-icon" />
             <form onSubmit={handleSearch} style={{ width: '100%', margin: 0 }}>
@@ -384,6 +547,24 @@ function App() {
                         <div className="search-dropdown-title">{result.title}</div>
                         <div className="search-dropdown-artist">{result.artist} • {result.duration}</div>
                       </div>
+                      
+                      <div className="track-menu-container" style={{ position: 'relative' }}>
+                        <button 
+                          className="track-menu-btn" 
+                          onClick={(e) => { e.stopPropagation(); setTrackMenuId(trackMenuId === result.id ? null : result.id); }}
+                          style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}
+                        >
+                          <MoreVertical size={16} />
+                        </button>
+                        
+                        {trackMenuId === result.id && (
+                          <div className="track-dropdown-menu" style={{ position: 'absolute', right: 0, top: '100%', background: 'var(--bg-elevated)', border: '1px solid var(--glass-border)', borderRadius: '6px', zIndex: 100, width: '160px', padding: '4px 0', boxShadow: '0 4px 12px rgba(0,0,0,0.5)' }}>
+                            <div className="search-dropdown-item" onClick={(e) => { e.stopPropagation(); setTrackMenuId(null); /* Add playlist logic here */ }} style={{ padding: '8px 12px', fontSize: '0.85rem' }}>Add to Playlist</div>
+                            <div className="search-dropdown-item" onClick={(e) => { e.stopPropagation(); addToQueue(result); setTrackMenuId(null); }} style={{ padding: '8px 12px', fontSize: '0.85rem' }}>Add to Queue</div>
+                            <div className="search-dropdown-item" onClick={(e) => { e.stopPropagation(); insertNext(result); setTrackMenuId(null); }} style={{ padding: '8px 12px', fontSize: '0.85rem' }}>Play Next</div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ))
                 ) : (
@@ -398,7 +579,7 @@ function App() {
                         onClick={() => handleSearch(null, item)}
                         style={{ padding: '8px 16px', gap: '12px' }}
                       >
-                        <Search size={16} color="var(--text-secondary)" />
+                        <ArrowUpLeft size={16} color="var(--text-secondary)" />
                         <div className="search-dropdown-title" style={{ flex: 1, fontSize: '0.9rem' }}>{item}</div>
                         <button 
                           className="remove-history-btn"
@@ -425,138 +606,139 @@ function App() {
         </div>
 
         <div className="top-nav-right">
-          <button className="nav-icon-btn" style={{ padding: '8px', zIndex: 10 }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <User size={18} color="var(--text-secondary)" />
-            </div>
-          </button>
+          <div style={{ position: 'relative' }} ref={profileMenuRef}>
+            <button 
+              className="nav-icon-btn" 
+              style={{ padding: '8px', zIndex: 10 }}
+              onClick={() => setShowProfileMenu(!showProfileMenu)}
+            >
+              <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <User size={18} color="var(--text-secondary)" />
+              </div>
+            </button>
+            
+            {showProfileMenu && (
+              <div className="search-dropdown" style={{ top: '100%', right: '0', left: 'auto', width: '200px', padding: '8px 0', marginTop: '8px' }}>
+                <div className="search-dropdown-item" onClick={() => setShowProfileMenu(false)} style={{ padding: '10px 16px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <User size={16} /> Account
+                </div>
+                <div className="search-dropdown-item" onClick={() => setShowProfileMenu(false)} style={{ padding: '10px 16px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <Settings size={16} /> Settings
+                </div>
+                <div className="search-dropdown-item" onClick={() => setShowProfileMenu(false)} style={{ padding: '10px 16px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2px solid currentColor', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: 'bold' }}>i</div> About
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </nav>
 
       <div className="main-content">
-        <aside className="sidebar">
-          <div className="sidebar-pill">
-            <button className={`sidebar-icon ${activeTab === 'library' ? 'active' : ''}`} onClick={() => setActiveTab('library')} data-tooltip="Your Library"><Library size={24} /></button>
-            {likedAlbums.map(album => (
-              <div 
-                key={`sidebar-liked-${album.id}`}
-                className="sidebar-circle" 
-                style={{ overflow: 'hidden', cursor: 'pointer', border: 'none', padding: 0 }}
-                onClick={() => { setActiveCollection(album); setActiveTab('collection'); }}
-                data-tooltip={album.title}
-              >
-                <img src={getHighResCover(album.cover)} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} alt="" />
-              </div>
-            ))}
-            {localPlaylists.map(playlist => (
-              <div 
-                key={`sidebar-local-${playlist.id}`}
-                className="sidebar-circle" 
-                style={{ overflow: 'hidden', cursor: 'pointer', border: 'none', padding: 0 }}
-                onClick={() => { setActiveCollection(playlist); setActiveTab('collection'); }}
-                data-tooltip={playlist.title}
-              >
-                <img src={getHighResCover(playlist.tracks[0]?.cover || "https://images.unsplash.com/photo-1493225457124-a1a2a5f5f92a?q=80&w=2070&auto=format&fit=crop")} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} alt="" />
-              </div>
-            ))}
-            {likedAlbums.length + localPlaylists.length < 4 && [...Array(4 - (likedAlbums.length + localPlaylists.length))].map((_, i) => (
-              <div key={`empty-${i}`} className="sidebar-circle"></div>
-            ))}
-          </div>
-          <button className="sidebar-action-btn" data-tooltip="Create Playlist" onClick={() => setShowPlaylistModal(true)}>
-            <Plus size={24} />
-          </button>
-        </aside>
-        <main className="content-area no-drag">
+        <div style={{ flex: 1, position: 'relative', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <main className="content-area no-drag">
           <div key={activeTab} className="screen-fade-in">
           {activeTab !== 'collection' && (
             <h1 className="header">
               {activeTab === 'home' && getGreeting()}
               {activeTab === 'search' && 'Search'}
-              {activeTab === 'library' && 'Your Library'}
             </h1>
           )}
           
 
           {activeTab === 'home' && (
             <div className="home-content">
-              {recentHistory.length > 0 && (
-                <CarouselSection title="Jump Back In">
-                  {recentHistory.map((track, i) => (
-                    <div key={`recent-${i}`} className="track-card" onClick={() => playTrack(track)}>
-                      {track.cover ? (
-                        <img src={getHighResCover(track.cover)} className="track-cover" alt="" />
-                      ) : (
-                        <div className="track-cover" style={{ background: '#333' }}></div>
-                      )}
-                      <div className="track-title">{track.title}</div>
-                      <div className="track-artist">{track.artist}</div>
-                    </div>
-                  ))}
-                </CarouselSection>
-              )}
+              <div className="home-sections">
+                <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span>Jump Back In</span>
+                  {recentHistory.length > 6 && (
+                    <button 
+                      className="show-all-btn"
+                      onClick={() => {
+                        setActiveCollection({
+                          id: 'history',
+                          title: 'Recently Played',
+                          artist: 'Your History',
+                          type: 'Playlist',
+                          cover: recentHistory[0]?.cover || '',
+                          tracks: recentHistory
+                        });
+                        setActiveTab('collection');
+                      }}
+                    >
+                      Show all
+                    </button>
+                  )}
+                </h2>
+                {recentHistory.length === 0 ? (
+                  <div style={{ color: 'var(--text-secondary)' }}>You haven't played anything yet.</div>
+                ) : (
+                  <div className="recent-grid">
+                    {recentHistory.slice(0, 6).map((track, i) => (
+                      <div key={`recent-${i}`} className="recent-card" onClick={() => playTrack(track)}>
+                        {track.cover ? (
+                          <img src={getHighResCover(track.cover)} className="recent-card-cover" alt="" />
+                        ) : (
+                          <div className="recent-card-cover" style={{ background: '#333' }}></div>
+                        )}
+                        <div className="recent-card-title">{track.title}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
-              {featuredArtists.length > 0 && (
-                <CarouselSection title="Featured Artists" style={{ marginTop: '48px' }}>
-                  {featuredArtists.map((artist, i) => (
-                    <div key={`artist-${i}`} className="track-card" onClick={async () => {
-                      setActiveCollection({
-                        id: `artist-${artist.artist}`,
-                        title: artist.artist,
-                        artist: 'Artist',
-                        type: 'Artist',
-                        cover: artist.cover,
-                        tracks: null,
-                        isLoading: true,
-                      });
-                      setActiveTab('collection');
-                      
-                      try {
-                        const tracks = await window.electronAPI.searchYoutube(`${artist.artist} songs`);
-                        setActiveCollection(prev => ({
-                          ...prev,
-                          tracks,
-                          isLoading: false
-                        }));
-                      } catch (err) {
-                        console.error(err);
-                        setActiveCollection(prev => ({ ...prev, isLoading: false }));
-                      }
-                    }}>
-                      {artist.cover ? (
-                        <img src={getHighResCover(artist.cover)} className="track-cover" style={{ borderRadius: '50%' }} alt="" />
-                      ) : (
-                        <div className="track-cover" style={{ background: '#333', borderRadius: '50%' }}></div>
-                      )}
-                      <div className="track-title" style={{ textAlign: 'center', marginTop: '8px' }}>{artist.artist}</div>
-                      <div className="track-artist" style={{ textAlign: 'center' }}>{artist.playCount} {artist.playCount === 1 ? 'play' : 'plays'}</div>
-                    </div>
-                  ))}
-                </CarouselSection>
-              )}
-
-              {discoveredAlbums.length > 0 && (
-                <CarouselSection title="Albums and Playlists" style={{ marginTop: '48px' }}>
-                  {discoveredAlbums.map((item, i) => (
-                    <div key={`album-${i}`} className="track-card" onClick={() => {
-                      setActiveCollection(item);
-                      setActiveTab('collection');
-                    }}>
-                      <img src={getHighResCover(item.cover)} className="track-cover" alt="" />
-                      <div className="track-title">{item.title}</div>
-                      <div className="track-artist">Album • {item.artist}</div>
-                    </div>
-                  ))}
-                </CarouselSection>
-              )}
-
+                <h2 className="section-title" style={{ marginTop: '40px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span>Your Playlists</span>
+                  <button 
+                    onClick={() => setShowPlaylistModal(true)}
+                    style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--bg-elevated)', border: '1px solid var(--glass-border)', padding: '6px 12px', borderRadius: '20px', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.9rem' }}
+                  >
+                    <Plus size={16} /> Create
+                  </button>
+                </h2>
+                {localPlaylists.length === 0 ? (
+                  <div style={{ color: 'var(--text-secondary)' }}>No local playlists created.</div>
+                ) : (
+                  <div className="home-grid">
+                    {localPlaylists.map((pl, i) => (
+                      <div key={`pl-home-${i}`} className="card" onClick={() => { setActiveCollection({ id: pl.id, title: pl.title, artist: 'Local', cover: pl.tracks[0]?.cover || '', tracks: pl.tracks }); setActiveTab('collection'); }}>
+                        <div className="card-cover" style={{ backgroundColor: 'var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                          {pl.tracks.length >= 4 ? (
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', width: '100%', height: '100%', borderRadius: '8px', overflow: 'hidden' }}>
+                              {pl.tracks.slice(0, 4).map((track, idx) => (
+                                <img key={idx} src={getHighResCover(track.cover)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="" />
+                              ))}
+                            </div>
+                          ) : pl.tracks[0] ? (
+                            <img src={getHighResCover(pl.tracks[0].cover)} style={{width:'100%', height:'100%', objectFit:'cover', borderRadius:'8px'}} alt="" />
+                          ) : (
+                            <ListMusic size={48} color="var(--text-secondary)" />
+                          )}
+                        </div>
+                        <div className="card-info">
+                          <div className="card-title">{pl.title}</div>
+                          <div className="card-subtitle">{pl.tracks.length} tracks</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           {activeTab === 'collection' && activeCollection && (
             <div className="collection-view">
               <div className="collection-header">
-                <img src={getHighResCover(activeCollection.cover)} className="collection-header-cover" alt="" />
+                {activeCollection.type === 'Playlist' && activeCollection.tracks?.length >= 4 ? (
+                  <div className="collection-header-cover" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', overflow: 'hidden' }}>
+                    {activeCollection.tracks.slice(0, 4).map((track, idx) => (
+                      <img key={idx} src={getHighResCover(track.cover)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="" />
+                    ))}
+                  </div>
+                ) : (
+                  <img src={getHighResCover(activeCollection.cover)} className="collection-header-cover" alt="" />
+                )}
                 <div className="collection-info">
                   <div className="collection-type">{activeCollection.type || (activeCollection.tracks ? 'Collection' : 'Playlist')}</div>
                   <div className="collection-title">{activeCollection.title}</div>
@@ -613,73 +795,88 @@ function App() {
               </div>
             </div>
           )}
-
-          {activeTab === 'library' && (
-            <div className="home-content">
-              <div className="home-sections">
-                <h2 className="section-title">Liked Albums</h2>
-                {likedAlbums.length === 0 ? (
-                  <div style={{ color: 'var(--text-secondary)' }}>You haven't liked any albums yet.</div>
-                ) : (
-                  <div className="home-grid">
-                    {likedAlbums.map((album, i) => (
-                      <div key={`liked-${i}`} className="card" onClick={() => { setActiveCollection(album); setActiveTab('collection'); }}>
-                        <img src={getHighResCover(album.cover)} className="card-cover" alt="" />
-                        <div className="card-info">
-                          <div className="card-title">{album.title}</div>
-                          <div className="card-subtitle">{album.artist}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                
-                <h2 className="section-title" style={{ marginTop: '40px' }}>Your Library</h2>
-                {libraryItems.length === 0 ? (
-                  <div style={{ color: 'var(--text-secondary)' }}>Your library is empty.</div>
-                ) : (
-                  <div className="home-grid">
-                    {libraryItems.map((item, i) => (
-                      <div key={`lib-${i}`} className="card" onClick={() => { setActiveCollection(item); setActiveTab('collection'); }}>
-                        <img src={getHighResCover(item.cover)} className="card-cover" alt="" />
-                        <div className="card-info">
-                          <div className="card-title">{item.title}</div>
-                          <div className="card-subtitle">{item.artist}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                
-                <h2 className="section-title" style={{ marginTop: '40px' }}>Local Playlists</h2>
-                {localPlaylists.length === 0 ? (
-                  <div style={{ color: 'var(--text-secondary)' }}>No local playlists created.</div>
-                ) : (
-                  <div className="home-grid">
-                    {localPlaylists.map((pl, i) => (
-                      <div key={`pl-${i}`} className="card" onClick={() => { setActiveCollection({ id: pl.id, title: pl.title, artist: 'Local', cover: pl.tracks[0]?.cover || '', tracks: pl.tracks }); setActiveTab('collection'); }}>
-                        <div className="card-cover" style={{ backgroundColor: 'var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          {pl.tracks[0] ? <img src={getHighResCover(pl.tracks[0].cover)} style={{width:'100%', height:'100%', objectFit:'cover', borderRadius:'8px'}} alt="" /> : <ListMusic size={48} color="var(--text-secondary)" />}
-                        </div>
-                        <div className="card-info">
-                          <div className="card-title">{pl.title}</div>
-                          <div className="card-subtitle">{pl.tracks.length} tracks</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
           </div>
         </main>
+        
+        {/* Lyrics Overlay */}
+        <div className={`lyrics-overlay ${showLyrics ? 'active' : ''}`}>
+          <div className="lyrics-header">
+            <button className="lyrics-close-btn" onClick={() => setShowLyrics(false)}><ChevronRight size={28} style={{ transform: 'rotate(90deg)' }} /></button>
+          </div>
+          
+          <div className="lyrics-content" ref={lyricsContainerRef}>
+            {isLyricsLoading ? (
+              <div className="lyrics-message">Loading lyrics...</div>
+            ) : lyricsData.length === 0 ? (
+              <div className="lyrics-message">No lyrics found</div>
+            ) : (
+              <div className="lyrics-list">
+                {lyricsData.map((line, idx) => (
+                  <div 
+                    key={idx} 
+                    className={`lyric-line ${idx === activeLyricIndex ? 'active' : ''} ${line.timeMs === null ? 'plain' : ''}`}
+                    onClick={() => {
+                      if (line.timeMs !== null && duration) {
+                        seek(line.timeMs / 1000);
+                      }
+                    }}
+                  >
+                    {line.text || ' '}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        </div>
+        
+        <div className={`right-pane-container ${showRightPane && currentTrack ? 'open' : ''}`}>
+          {currentTrack && (
+            <aside className="right-pane">
+              <div className="right-pane-header">
+                <span style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Now Playing</span>
+                <button className="nav-icon-btn" onClick={() => setShowRightPane(false)} style={{ padding: '4px' }}>
+                  <X size={18} />
+                </button>
+              </div>
+              <img src={getHighResCover(currentTrack.cover)} className="right-pane-cover" alt="" />
+              <div className="right-pane-info">
+                <div className="right-pane-title">{currentTrack.title}</div>
+                <div className="right-pane-artist">{currentTrack.artist}</div>
+              </div>
+              <div className="right-pane-actions">
+                <button className={`right-pane-btn ${isCurrentTrackLiked ? 'active' : ''}`} data-tooltip="Save to Liked Songs" onClick={(e) => { e.stopPropagation(); handleLikeSong(currentTrack); }}>
+                  <Heart size={20} fill={isCurrentTrackLiked ? 'currentColor' : 'none'} color={isCurrentTrackLiked ? 'var(--moosik-primary)' : 'currentColor'} />
+                </button>
+                <button className="right-pane-btn" data-tooltip="Add to Playlist" onClick={(e) => { e.stopPropagation(); setTrackToAdd(currentTrack); setShowPlaylistModal(true); }}>
+                  <Plus size={20} />
+                </button>
+              </div>
+              
+              {queue && queue.length > queueIndex + 1 && (
+                <div className="right-pane-up-next" style={{ marginTop: '8px' }}>
+                  <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px' }}>Next in queue</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {queue.slice(queueIndex + 1).map((track, idx) => (
+                      <div key={`queue-next-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '6px' }}>
+                        <img src={getHighResCover(track.cover)} style={{ width: '48px', height: '48px', borderRadius: '4px', objectFit: 'cover' }} alt="" />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', overflow: 'hidden' }}>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.title}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.artist}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </aside>
+          )}
+        </div>
       </div>
 
       <footer className="playback-bar no-drag">
         {/* Left Side */}
-        <div className="bar-left">
+        <div className="bar-left" onClick={() => setShowRightPane(!showRightPane)} style={{ cursor: 'pointer' }} data-tooltip="Toggle Now Playing view">
           {currentTrack ? (
             <img src={getHighResCover(currentTrack.cover)} className="bar-cover" alt="" />
           ) : (
@@ -689,7 +886,9 @@ function App() {
             <span className="bar-song-title">{currentTrack ? currentTrack.title : 'Song Title'}</span>
             <span className="bar-song-artist">{currentTrack ? currentTrack.artist : 'Artist'}</span>
           </div>
-          <button className="bar-icon-btn active" data-tooltip="Save to Liked Songs"><Heart size={16} fill="currentColor" /></button>
+          <button className={`bar-icon-btn ${isCurrentTrackLiked ? 'active' : ''}`} data-tooltip="Save to Liked Songs" onClick={(e) => { e.stopPropagation(); handleLikeSong(currentTrack); }}>
+            <Heart size={16} fill={isCurrentTrackLiked ? 'currentColor' : 'none'} color={isCurrentTrackLiked ? 'var(--moosik-primary)' : 'currentColor'} />
+          </button>
         </div>
         
         {/* Center Side */}
@@ -722,9 +921,10 @@ function App() {
         
         {/* Right Side */}
         <div className="bar-right">
-          <button className="bar-icon-btn" data-tooltip="Lyrics"><Mic2 size={16} /></button>
+          <button className={`bar-icon-btn ${showLyrics ? 'active' : ''}`} data-tooltip="Lyrics" onClick={() => setShowLyrics(!showLyrics)}>
+            <Mic2 size={16} color={showLyrics ? 'var(--moosik-primary)' : 'currentColor'} />
+          </button>
           <button className="bar-icon-btn" data-tooltip="Queue"><ListMusic size={16} /></button>
-          <button className="bar-icon-btn" data-tooltip="Connect to a device"><Monitor size={16} /></button>
           <div 
             className="volume-container"
             ref={volumeRef}
@@ -755,12 +955,11 @@ function App() {
             )}
           </div>
           <button className="bar-icon-btn" data-tooltip="Picture in picture"><PictureInPicture2 size={16} /></button>
-          <button className="bar-icon-btn" data-tooltip="Full screen"><Maximize size={16} /></button>
         </div>
       </footer>
 
       {showPlaylistModal && (
-        <div className="modal-overlay" onClick={() => setShowPlaylistModal(false)}>
+        <div className="modal-overlay" onClick={() => { setShowPlaylistModal(false); setTrackToAdd(null); }}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
             <h2 className="modal-title">Add to Local Playlist</h2>
             <form onSubmit={handleCreatePlaylist}>
@@ -775,10 +974,12 @@ function App() {
                   {localPlaylists.map(pl => (
                     <div key={pl.id} className="dropdown-item" onClick={() => {
                        setLocalPlaylists(prev => {
-                         const next = prev.map(p => p.id === pl.id ? { ...p, tracks: [...p.tracks, ...(activeCollection?.tracks || [])] } : p);
+                         const tracksToAdd = trackToAdd ? [trackToAdd] : (activeTab === 'collection' && activeCollection ? activeCollection.tracks : []);
+                         const next = prev.map(p => p.id === pl.id ? { ...p, tracks: [...p.tracks, ...tracksToAdd] } : p);
                          localStorage.setItem('moosik_playlists', JSON.stringify(next));
                          return next;
                        });
+                       setTrackToAdd(null);
                        setShowPlaylistModal(false);
                     }}>
                       <ListMusic size={16} color="var(--text-secondary)" />

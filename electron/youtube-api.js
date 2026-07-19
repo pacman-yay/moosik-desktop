@@ -86,8 +86,6 @@ function extractSongFromRenderer(renderer) {
   if (rawUrl && (rawUrl.includes("googleusercontent.com") || rawUrl.includes("ggpht.com"))) {
      if (rawUrl.match(/=[ws]\d+[^=]*$/)) {
        cover = rawUrl.replace(/=[ws]\d+[^=]*$/, "=s1000-c-k-c0x00ffffff-no-rj");
-     } else if (!rawUrl.includes('=s1000')) {
-       cover = rawUrl + "=s1000-c-k-c0x00ffffff-no-rj";
      }
   }
 
@@ -187,8 +185,6 @@ async function searchYoutubePlaylists(query) {
         if (rawUrl && (rawUrl.includes("googleusercontent.com") || rawUrl.includes("ggpht.com"))) {
            if (rawUrl.match(/=[ws]\d+[^=]*$/)) {
              cover = rawUrl.replace(/=[ws]\d+[^=]*$/, "=s1000-c-k-c0x00ffffff-no-rj");
-           } else if (!rawUrl.includes('=s1000')) {
-             cover = rawUrl + "=s1000-c-k-c0x00ffffff-no-rj";
            }
         }
 
@@ -277,8 +273,6 @@ async function getArtistImage(artistName) {
         if (rawUrl) {
           if (rawUrl.match(/=[ws]\d+[^=]*$/)) {
             return rawUrl.replace(/=[ws]\d+[^=]*$/, "=s1000-c-k-c0x00ffffff-no-rj");
-          } else if (!rawUrl.includes('=s1000')) {
-            return rawUrl + "=s1000-c-k-c0x00ffffff-no-rj";
           }
           return rawUrl;
         }

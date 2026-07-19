@@ -51,7 +51,6 @@ function extractSongFromRenderer(renderer) {
 	let cover = rawUrl;
 	if (rawUrl && (rawUrl.includes("googleusercontent.com") || rawUrl.includes("ggpht.com"))) {
 		if (rawUrl.match(/=[ws]\d+[^=]*$/)) cover = rawUrl.replace(/=[ws]\d+[^=]*$/, "=s1000-c-k-c0x00ffffff-no-rj");
-		else if (!rawUrl.includes("=s1000")) cover = rawUrl + "=s1000-c-k-c0x00ffffff-no-rj";
 	}
 	return {
 		id: videoId,
@@ -121,7 +120,6 @@ async function searchYoutubePlaylists(query) {
 			let cover = rawUrl;
 			if (rawUrl && (rawUrl.includes("googleusercontent.com") || rawUrl.includes("ggpht.com"))) {
 				if (rawUrl.match(/=[ws]\d+[^=]*$/)) cover = rawUrl.replace(/=[ws]\d+[^=]*$/, "=s1000-c-k-c0x00ffffff-no-rj");
-				else if (!rawUrl.includes("=s1000")) cover = rawUrl + "=s1000-c-k-c0x00ffffff-no-rj";
 			}
 			playlists.push({
 				id: browseId,
@@ -192,7 +190,6 @@ async function getArtistImage(artistName) {
 			const rawUrl = renderer.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails.sort((a, b) => b.width * b.height - a.width * a.height)?.[0]?.url;
 			if (rawUrl) {
 				if (rawUrl.match(/=[ws]\d+[^=]*$/)) return rawUrl.replace(/=[ws]\d+[^=]*$/, "=s1000-c-k-c0x00ffffff-no-rj");
-				else if (!rawUrl.includes("=s1000")) return rawUrl + "=s1000-c-k-c0x00ffffff-no-rj";
 				return rawUrl;
 			}
 		}
@@ -204,6 +201,17 @@ async function getArtistImage(artistName) {
 //#endregion
 //#region electron/main.js
 var __dirname = path.dirname(fileURLToPath(import.meta.url));
+ipcMain.handle("get-lyrics", async (event, title, artist) => {
+	try {
+		const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`;
+		const res = await fetch(url);
+		if (!res.ok) return null;
+		return await res.json();
+	} catch (error) {
+		console.error("Lyrics fetch error:", error);
+		return null;
+	}
+});
 process.env.APP_ROOT = path.join(__dirname, "..");
 var VITE_DEV_SERVER_URL = process.env["VITE_DEV_SERVER_URL"];
 var MAIN_DIST = path.join(process.env.APP_ROOT, "dist-electron");
@@ -214,6 +222,7 @@ function createWindow() {
 	win = new BrowserWindow({
 		width: 1200,
 		height: 800,
+		resizable: false,
 		titleBarStyle: "hidden",
 		titleBarOverlay: {
 			color: "#000000",
